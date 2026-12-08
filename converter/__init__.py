@@ -1,0 +1,78 @@
+"""GUI-independent business logic package for the BNM Currency Converter."""
+
+from converter.bnm_client import BnmClient, build_rates_url, fetch_rates_xml
+from converter.cache import RatesCache, get_default_cache_path, inspect_cache, load_snapshot, save_snapshot
+from converter.conversion import (
+    convert_amount,
+    format_amount,
+    format_currency_option,
+    format_rate,
+    get_rate_per_unit,
+    list_currency_options,
+    round_amount,
+    round_rate,
+)
+from converter.models import (
+    ConversionError,
+    ConversionRequest,
+    ConversionResult,
+    ConverterError,
+    CurrencyRate,
+    EmptyRatesError,
+    InvalidResponseError,
+    MDL_CODE,
+    MDL_NAME,
+    NetworkError,
+    PublishedQuote,
+    RateLoadOutcome,
+    RateLoadStatus,
+    RateSource,
+    RatesSnapshot,
+    SAME_CURRENCY_NOTE,
+    ValidationError,
+)
+from converter.parser import parse_rates_xml
+from converter.rates_service import MAX_FALLBACK_DAYS, RatesService
+from converter.validation import parse_amount, parse_rate_date, validate_currency_selection
+
+__all__ = [
+    "BnmClient",
+    "ConversionError",
+    "ConversionRequest",
+    "ConversionResult",
+    "ConverterError",
+    "CurrencyRate",
+    "EmptyRatesError",
+    "InvalidResponseError",
+    "MAX_FALLBACK_DAYS",
+    "MDL_CODE",
+    "MDL_NAME",
+    "NetworkError",
+    "PublishedQuote",
+    "RateLoadOutcome",
+    "RateLoadStatus",
+    "RateSource",
+    "RatesCache",
+    "RatesService",
+    "RatesSnapshot",
+    "SAME_CURRENCY_NOTE",
+    "ValidationError",
+    "build_rates_url",
+    "convert_amount",
+    "fetch_rates_xml",
+    "format_amount",
+    "format_currency_option",
+    "format_rate",
+    "get_default_cache_path",
+    "get_rate_per_unit",
+    "inspect_cache",
+    "list_currency_options",
+    "load_snapshot",
+    "parse_amount",
+    "parse_rates_xml",
+    "parse_rate_date",
+    "round_amount",
+    "round_rate",
+    "save_snapshot",
+    "validate_currency_selection",
+]
