@@ -32,8 +32,8 @@ separation defined in `plan.md`.
 
 **Purpose**: Establish the runtime-free project structure and test dependency.
 
-- [ ] T001 [P] Add pytest as the only development dependency in `requirements-dev.txt`.
-- [ ] T002 [P] Create the GUI-independent package initializer in `converter/__init__.py`.
+- [X] T001 [P] Add pytest as the only development dependency in `requirements-dev.txt`.
+- [X] T002 [P] Create the GUI-independent package initializer in `converter/__init__.py`.
 
 **Checkpoint**: The package and test runner can be initialized without adding runtime
 dependencies.
@@ -87,7 +87,7 @@ network access.
 
 ### Core implementation (all complete before `app.py`)
 
-- [ ] T009 [P] Implement domain records and status values in `converter/models.py`.
+- [X] T009 [P] Implement domain records and status values in `converter/models.py`.
   Apply the canonical field rules from `data-model.md`: `Published Quote.code`,
   `Published Quote.name`, `Published Quote.nominal`, `Published Quote.value`;
   `Currency Rate.code`, `Currency Rate.name`, `Currency Rate.rate_per_unit`;
@@ -99,30 +99,30 @@ network access.
   `Conversion Result.from_code`, `Conversion Result.to_code`,
   `Conversion Result.rate_date`, `Conversion Result.source`, and
   `Conversion Result.note`.
-- [ ] T010 [P] Implement BNM URL construction, XML download with a 10-second timeout,
+- [X] T010 [P] Implement BNM URL construction, XML download with a 10-second timeout,
   and conversion of transport failures to `NetworkError` in
   `converter/bnm_client.py`, following `contracts/bnm-feed.md`.
-- [ ] T011 [P] Implement XML parsing and `EmptyRatesError`/`InvalidResponseError` handling
+- [X] T011 [P] Implement XML parsing and `EmptyRatesError`/`InvalidResponseError` handling
   in `converter/parser.py`; normalize each published quote into its per-unit rate
   using `data-model.md`'s `Published Quote.value`, `Published Quote.nominal`,
   `Currency Rate.rate_per_unit`, `Rates Snapshot.date`, and `Rates Snapshot.rates`.
-- [ ] T012 [P] Implement `Decimal` conversion through MDL, identity conversion for
+- [X] T012 [P] Implement `Decimal` conversion through MDL, identity conversion for
   same currencies, and two-/four-decimal presentation helpers in
   `converter/conversion.py`; follow `data-model.md`'s
   `Currency Rate.rate_per_unit`, `Conversion Request.amount`,
   `Conversion Request.from_code`, `Conversion Request.to_code`,
   `Conversion Result.amount`, `Conversion Result.effective_rate`, and
   `Conversion Result.note`.
-- [ ] T013 [P] Implement positive-amount parsing and `DD.MM.YYYY` date validation
+- [X] T013 [P] Implement positive-amount parsing and `DD.MM.YYYY` date validation
   with Russian `ValidationError` messages in `converter/validation.py`; follow
   `data-model.md`'s `Conversion Request.amount` and
   `Conversion Request.requested_date`.
-- [ ] T014 [P] Implement JSON snapshot load/save at the user's
+- [X] T014 [P] Implement JSON snapshot load/save at the user's
   `~/.bnm_converter/cache.json` path, serializing decimals as strings and treating
   invalid cache data as unavailable, in `converter/cache.py`; follow
   `data-model.md`'s `Rates Snapshot.date`, `Currency Rate.code`,
   `Currency Rate.name`, and `Currency Rate.rate_per_unit`.
-- [ ] T015 Implement requested-date lookup, up to ten earlier dates for empty or
+- [X] T015 Implement requested-date lookup, up to ten earlier dates for empty or
   invalid data, and network-error cache offers that require user confirmation in
   `converter/rates_service.py`; follow `data-model.md`'s
   `Rate Load Outcome.status`, `Rate Load Outcome.snapshot`, `Rate Load Outcome.source`,
@@ -150,7 +150,7 @@ same-currency note against `contracts/user-interface.md`.
 
 ### Implementation for User Story 1
 
-- [ ] T016 [US1] Create the Russian Tkinter/ttk main-window controls in `app.py`:
+- [X] T016 [US1] Create the Russian Tkinter/ttk main-window controls in `app.py`:
   amount field; From/To selectors containing MDL and every currency in the active
   snapshot, formatted as `CODE — Name`; a rate-date field defaulting to the user's
   local today and accepting today or an earlier `DD.MM.YYYY` date; Swap and Convert
@@ -158,7 +158,7 @@ same-currency note against `contracts/user-interface.md`.
   and `data-model.md`'s `Rates Snapshot.rates`,
   `Conversion Request.amount`, `Conversion Request.from_code`,
   `Conversion Request.to_code`, and `Conversion Request.requested_date`.
-- [ ] T017 [US1] Load rates at startup and when the date changes using a worker
+- [X] T017 [US1] Load rates at startup and when the date changes using a worker
   thread, return outcomes through `root.after`, populate selectors with each
   currency's code and name, update a persistent status area with the actual rate date
   and exact source label after every usable load (before any conversion), and ignore
@@ -167,7 +167,7 @@ same-currency note against `contracts/user-interface.md`.
   `Rate Load Outcome.status`, `Rate Load Outcome.snapshot`,
   `Rate Load Outcome.source`, `Rate Load Outcome.message`, `Rates Snapshot.date`,
   and `Rates Snapshot.rates`.
-- [ ] T018 [US1] Wire Swap and Convert to the core conversion service and display the
+- [X] T018 [US1] Wire Swap and Convert to the core conversion service and display the
   two-decimal result, four-decimal effective rate, actual date, exact source label
   (`Национальный банк Молдовы, bnm.md` or `Локальный кэш`), and same-currency note
   in `app.py`; follow `contracts/user-interface.md` and `data-model.md`'s
@@ -191,11 +191,11 @@ dates, and a network failure offers—but does not automatically use—the dated
 
 ### Implementation for User Story 2
 
-- [ ] T019 [US2] Show an explicit prior-date fallback message and the actual rate date
+- [X] T019 [US2] Show an explicit prior-date fallback message and the actual rate date
   returned by the service in `app.py`; follow `data-model.md`'s
   `Rate Load Outcome.status`, `Rate Load Outcome.message`,
   `Conversion Result.rate_date`, and `Conversion Result.source`.
-- [ ] T020 [US2] On network failure, show a Russian cache-use confirmation; use the
+- [X] T020 [US2] On network failure, show a Russian cache-use confirmation; use the
   cached snapshot only after acceptance, show `Локальный кэш` and its actual date,
   and show a no-cache message without a result otherwise in `app.py`; follow
   `data-model.md`'s `Rate Load Outcome.status`, `Rate Load Outcome.snapshot`,
@@ -218,7 +218,7 @@ Confirm invalid entries show a nearby error and no result.
 
 ### Implementation for User Story 3
 
-- [ ] T021 [US3] Connect amount/date validation to the fields, display localized
+- [X] T021 [US3] Connect amount/date validation to the fields, display localized
   field-level errors, clear stale results after invalid input, and prevent invalid
   conversion in `app.py`; follow `data-model.md`'s
   `Conversion Request.amount`, `Conversion Request.requested_date`,
@@ -233,9 +233,9 @@ amounts remain accepted.
 
 **Purpose**: Document launch and test commands and complete end-to-end verification.
 
-- [ ] T022 [P] Document Python setup, `python app.py`, and the single complete test
+- [X] T022 [P] Document Python setup, `python app.py`, and the single complete test
   command `python -m pytest` in `README.md`.
-- [ ] T023 Update `specs/001-bnm-currency-converter/quickstart.md` with the final
+- [X] T023 Update `specs/001-bnm-currency-converter/quickstart.md` with the final
   setup steps and expected outcomes for all acceptance scenarios; verify its run and
   test commands against `README.md`.
 
