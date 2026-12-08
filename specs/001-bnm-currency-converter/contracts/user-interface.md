@@ -33,11 +33,15 @@ Validation errors appear next to the relevant field.
 ## Loading and Offline Interaction
 
 - Rate loading MUST NOT block the window's event loop.
+- After each usable rate snapshot loads, the status area displays its actual date and
+  exact source label, including before any conversion. A conversion result repeats
+  that date and source. A cache offer is not an active snapshot; do not show cached
+  data as loaded until the user accepts it.
 - A network failure shows a clear Russian message. If a valid cache exists, offer the
   user a choice to use it; only an affirmative choice loads and displays cached rates.
 - If no valid cached snapshot exists, explain that rates are unavailable and do not
   convert.
 - An empty or malformed response follows the bounded prior-date search. If no date
   yields valid rates, show a clear no-data message.
-- The date and source shown always describe the snapshot actually used, not merely
-  the date requested.
+- The date and source shown always describe the snapshot actually loaded and used,
+  not merely the date requested.

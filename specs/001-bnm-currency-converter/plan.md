@@ -13,7 +13,8 @@ Build a Russian-language desktop currency converter around an independently test
 nominal-based quotes, validate user inputs, calculate conversions with `Decimal`,
 search up to ten earlier dates when rates are unavailable, and persist the last
 successful BNM snapshot. The GUI will remain responsive during network work and will
-show the actual rate date, source, and any fallback before presenting a result.
+show the actual rate date, source, and any fallback in a persistent status area after
+each usable snapshot loads, including before a conversion; the result repeats them.
 
 ## Technical Context
 
@@ -84,10 +85,10 @@ search and present an opt-in cache offer.
 ### Post-design constitution gate
 
 The design keeps all business logic and cache behavior in the GUI-free package, uses
-only the allowed runtime stack, makes fallback dates and sources visible, and tests
-the core without live network or display. It preserves the required stage-branch and
-PR workflow. **PASS**; no constitution exceptions or complexity justifications are
-needed.
+only the allowed runtime stack, makes the loaded snapshot's date and source visible
+before conversion and makes fallback dates explicit, and tests the core without live
+network or display. It preserves the required stage-branch and PR workflow. **PASS**;
+no constitution exceptions or complexity justifications are needed.
 
 ## Project Structure
 

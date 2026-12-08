@@ -147,9 +147,12 @@ conversion result is produced.
   amount of the target currency, to four decimal places.
 - **FR-011**: A same-currency conversion MUST succeed, return the entered amount
   unchanged, and show "Валюты совпадают".
-- **FR-012**: The result MUST show the actual date of the rates used and the applicable
-  source. For online rates, the source MUST be "Национальный банк Молдовы, bnm.md";
-  for saved rates, it MUST be "Локальный кэш".
+- **FR-012**: Whenever a usable rate set is loaded, the status area MUST show its
+  actual date and applicable source, including before any conversion. The result MUST
+  repeat the actual date and source used. For online rates, the source MUST be
+  "Национальный банк Молдовы, bnm.md"; for saved rates, it MUST be "Локальный кэш".
+  If no usable rate set exists, the application MUST show an availability message and
+  MUST NOT imply that a date or source is active.
 - **FR-013**: When no rate is published for the requested date, the application MUST
   check earlier calendar dates one by one, up to 10 earlier dates, and use the first
   available valid rate set. It MUST explicitly tell the user that an earlier date is

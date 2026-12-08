@@ -16,6 +16,11 @@ independent of a display.
 **Organization**: Shared core tests and modules are foundational prerequisites.
 Story-specific GUI work then follows the priorities in `spec.md`.
 
+**Git workflow**: Keep the specification, implementation, and test stages on their
+own branches; use meaningful commits and merge to `main` only through pull requests.
+When executing this task list, preserve the implementation/test stage branch
+separation defined in `plan.md`.
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: Tasks use different files and have no dependency on unfinished work.
@@ -53,8 +58,11 @@ network access.
   use `data-model.md`'s `Published Quote.code`, `Published Quote.name`,
   `Published Quote.nominal`, `Published Quote.value`, `Currency Rate.rate_per_unit`,
   `Rates Snapshot.date`, and `Rates Snapshot.rates` as the canonical field rules.
-- [ ] T005 [P] Add MDL-direction, cross-rate, reverse-conversion, and same-currency
-  tests for `converter/conversion.py` in `tests/test_conversion.py`; use
+- [ ] T005 [P] Add table-driven MDL-direction, every supported currency-pair,
+  reverse-conversion, and same-currency tests for `converter/conversion.py` in
+  `tests/test_conversion.py`. Compare displayed cent-rounded results with independent
+  Decimal calculations using nominal-adjusted rates; assert the round-trip bound in
+  SC-003 for every tested pair; use
   `data-model.md`'s `Currency Rate.rate_per_unit`, `Conversion Request.amount`,
   `Conversion Request.from_code`, `Conversion Request.to_code`,
   `Conversion Result.amount`, `Conversion Result.effective_rate`, and
@@ -68,10 +76,12 @@ network access.
   `data-model.md`'s `Rates Snapshot.date`, `Currency Rate.code`,
   `Currency Rate.name`, and `Currency Rate.rate_per_unit` as the canonical field
   rules.
-- [ ] T008 [P] Add mocked empty/malformed-date search, ten-day limit, network error,
-  and cache-offer tests for `converter/rates_service.py` in
-  `tests/test_rates_service.py`; use `data-model.md`'s `Rate Load Outcome.status`,
-  `Rate Load Outcome.snapshot`, `Rate Load Outcome.source`,
+- [ ] T008 [P] Add mocked empty/malformed-date search and ten-earlier-date limit
+  tests for `converter/rates_service.py` in `tests/test_rates_service.py`; assert
+  exhausted lookup returns `no_data` with no snapshot, network failure with a valid
+  cache returns a cache offer, and network failure with absent or invalid cache
+  returns a network-error outcome with no snapshot; use `data-model.md`'s
+  `Rate Load Outcome.status`, `Rate Load Outcome.snapshot`, `Rate Load Outcome.source`,
   `Rate Load Outcome.message`, and `Rates Snapshot.date` as the canonical field
   rules.
 
@@ -140,19 +150,27 @@ same-currency note against `contracts/user-interface.md`.
 
 ### Implementation for User Story 1
 
-- [ ] T016 [US1] Create the Russian Tkinter/ttk main-window controls, amount/date
-  fields, currency selectors, Swap and Convert controls, and disabled-state behavior
-  in `app.py`; follow `data-model.md`'s `Rates Snapshot.rates`,
+- [ ] T016 [US1] Create the Russian Tkinter/ttk main-window controls in `app.py`:
+  amount field; From/To selectors containing MDL and every currency in the active
+  snapshot, formatted as `CODE — Name`; a rate-date field defaulting to the user's
+  local today and accepting today or an earlier `DD.MM.YYYY` date; Swap and Convert
+  controls; and the required disabled state. Follow `contracts/user-interface.md`
+  and `data-model.md`'s `Rates Snapshot.rates`,
   `Conversion Request.amount`, `Conversion Request.from_code`,
   `Conversion Request.to_code`, and `Conversion Request.requested_date`.
 - [ ] T017 [US1] Load rates at startup and when the date changes using a worker
-  thread, return outcomes through `root.after`, populate the selectors, and ignore
-  stale request results in `app.py`; follow `data-model.md`'s
+  thread, return outcomes through `root.after`, populate selectors with each
+  currency's code and name, update a persistent status area with the actual rate date
+  and exact source label after every usable load (before any conversion), and ignore
+  stale request results in `app.py`; follow `contracts/user-interface.md` and
+  `data-model.md`'s
   `Rate Load Outcome.status`, `Rate Load Outcome.snapshot`,
-  `Rate Load Outcome.message`, `Rates Snapshot.date`, and `Rates Snapshot.rates`.
+  `Rate Load Outcome.source`, `Rate Load Outcome.message`, `Rates Snapshot.date`,
+  and `Rates Snapshot.rates`.
 - [ ] T018 [US1] Wire Swap and Convert to the core conversion service and display the
-  two-decimal result, four-decimal effective rate, actual date, BNM source, and
-  same-currency note in `app.py`; follow `data-model.md`'s
+  two-decimal result, four-decimal effective rate, actual date, exact source label
+  (`Национальный банк Молдовы, bnm.md` or `Локальный кэш`), and same-currency note
+  in `app.py`; follow `contracts/user-interface.md` and `data-model.md`'s
   `Conversion Result.amount`, `Conversion Result.effective_rate`,
   `Conversion Result.from_code`, `Conversion Result.to_code`,
   `Conversion Result.rate_date`, `Conversion Result.source`, and
