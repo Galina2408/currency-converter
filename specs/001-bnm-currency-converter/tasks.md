@@ -51,14 +51,14 @@ network access.
 
 ### Core tests (write first)
 
-- [ ] T003 [P] Add mocked URL, 10-second timeout, and network-failure tests for
+- [X] T003 [P] Add mocked URL, 10-second timeout, and network-failure tests for
   `converter/bnm_client.py` in `tests/test_bnm_client.py`.
-- [ ] T004 [P] Add XML, decimal-comma, nominal normalization, empty-response, and
+- [X] T004 [P] Add XML, decimal-comma, nominal normalization, empty-response, and
   malformed-response tests for `converter/parser.py` in `tests/test_parser.py`;
   use `data-model.md`'s `Published Quote.code`, `Published Quote.name`,
   `Published Quote.nominal`, `Published Quote.value`, `Currency Rate.rate_per_unit`,
   `Rates Snapshot.date`, and `Rates Snapshot.rates` as the canonical field rules.
-- [ ] T005 [P] Add table-driven MDL-direction, every supported currency-pair,
+- [X] T005 [P] Add table-driven MDL-direction, every supported currency-pair,
   reverse-conversion, and same-currency tests for `converter/conversion.py` in
   `tests/test_conversion.py`. Compare displayed cent-rounded results with independent
   Decimal calculations using nominal-adjusted rates; assert the round-trip bound in
@@ -67,16 +67,16 @@ network access.
   `Conversion Request.from_code`, `Conversion Request.to_code`,
   `Conversion Result.amount`, `Conversion Result.effective_rate`, and
   `Conversion Result.note` as the canonical field rules.
-- [ ] T006 [P] Add comma/dot amount, invalid amount, malformed date, and future-date
+- [X] T006 [P] Add comma/dot amount, invalid amount, malformed date, and future-date
   tests for `converter/validation.py` in `tests/test_validation.py`; use
   `data-model.md`'s `Conversion Request.amount` and
   `Conversion Request.requested_date` as the canonical field rules.
-- [ ] T007 [P] Add cache persistence, decimal-string round-trip, and invalid-cache
+- [X] T007 [P] Add cache persistence, decimal-string round-trip, and invalid-cache
   tests for `converter/cache.py` in `tests/test_cache.py`; use
   `data-model.md`'s `Rates Snapshot.date`, `Currency Rate.code`,
   `Currency Rate.name`, and `Currency Rate.rate_per_unit` as the canonical field
   rules.
-- [ ] T008 [P] Add mocked empty/malformed-date search and ten-earlier-date limit
+- [X] T008 [P] Add mocked empty/malformed-date search and ten-earlier-date limit
   tests for `converter/rates_service.py` in `tests/test_rates_service.py`; assert
   exhausted lookup returns `no_data` with no snapshot, network failure with a valid
   cache returns a cache offer, and network failure with absent or invalid cache
