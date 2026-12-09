@@ -1,65 +1,39 @@
-"""Tkinter/ttk desktop GUI entry point for the BNM Currency Converter."""
+"""Tkinter/ttk desktop GUI entry point for the BNM Currency Converter.
+
+SOLID / Single Responsibility: this module only builds widgets and forwards events.
+Screen state and decisions live in ``converter.controller.ConverterController``,
+business logic in ``converter.rates_service``. Concrete classes are wired in
+``build_service()`` (composition root).
+"""
 
 from __future__ import annotations
 
-from datetime import date
-from decimal import Decimal
 import tkinter as tk
 from tkinter import messagebox, ttk
-from typing import Optional
+from typing import Sequence
 
-from converter.background import LatestOnlyLoader
 from converter.bnm_client import BnmClient
 from converter.cache import RatesCache
-from converter.conversion import list_currency_options
-from converter.models import (
-    ConversionError,
-    ConversionRequest,
-    ConversionResult,
-    MDL_CODE,
-    RateLoadOutcome,
-    RateLoadStatus,
-    RatesSnapshot,
-    ValidationError,
-)
-from converter.presentation import can_convert, fallback_message, format_result, restore_selection
+from converter.controller import ConverterController, FormInputs
+from converter.ports import RatesUseCases
+from converter.presentation import ResultView
 from converter.rates_service import RatesService
-from converter.validation import parse_amount, parse_rate_date, validate_currency_selection
 
 
 class CurrencyConverterApp:
-    """Russian-language Tkinter/ttk UI delegating all business logic to ``converter``."""
+    """Tkinter implementation of ``ConverterView``: draws the window, nothing else."""
 
-    def __init__(
-        self,
-        root: tk.Tk,
-        service: RatesService,
-    ) -> None:
+    def __init__(self, root: tk.Tk, service: RatesUseCases) -> None:
         self.root = root
-        # Dependency Inversion: the service is created in main() and injected here.
-        self._service = service
-        # Single Responsibility: threading / stale-result filtering live in LatestOnlyLoader.
-        self._loader = LatestOnlyLoader(self._service.load_rates)
-
         self.root.title("Конвертер валют НБМ")
         self.root.minsize(580, 500)
         self.root.resizable(True, True)
 
-        self._is_loading = False
-        self._loading_date: Optional[date] = None
-        self._convert_after_load = False
-        self._has_result = False
         self._polling_active = False
-
-        self._active_outcome: Optional[RateLoadOutcome] = None
-        self._active_requested_date: Optional[date] = None
-        self._last_submitted_date_str = date.today().strftime("%d.%m.%Y")
-
-        self._label_to_code: dict[str, str] = {}
-        self._code_to_label: dict[str, str] = {}
+        self.controller = ConverterController(service, self)
 
         self.amount_var = tk.StringVar()
-        self.date_var = tk.StringVar(value=self._last_submitted_date_str)
+        self.date_var = tk.StringVar(value=self.controller.last_submitted_date_text)
         self.from_var = tk.StringVar()
         self.to_var = tk.StringVar()
 
@@ -80,9 +54,9 @@ class CurrencyConverterApp:
 
         self._build_ui()
         self._bind_events()
-        self._update_convert_button_state()
+        self.refresh_convert_button()
 
-        self.root.after(0, lambda: self._start_rate_load(date.today()))
+        self.root.after(0, self.controller.start)
 
     def _build_ui(self) -> None:
         style = ttk.Style(self.root)
@@ -118,7 +92,7 @@ class CurrencyConverterApp:
         self.load_date_button = ttk.Button(
             container,
             text="Загрузить",
-            command=self.on_load_date,
+            command=self.controller.on_load_date,
         )
         self.load_date_button.grid(row=2, column=2, sticky=tk.E, pady=(0, 2))
 
@@ -143,7 +117,7 @@ class CurrencyConverterApp:
         self.swap_button = ttk.Button(
             container,
             text="Поменять валюты",
-            command=self.on_swap,
+            command=self.controller.on_swap,
         )
         self.swap_button.grid(row=5, column=1, columnspan=2, sticky=tk.W, padx=(8, 0), pady=(0, 8))
 
@@ -168,7 +142,7 @@ class CurrencyConverterApp:
         self.convert_button = ttk.Button(
             container,
             text="Конвертировать",
-            command=self.on_convert,
+            command=self.controller.on_convert,
             state=tk.DISABLED,
         )
         self.convert_button.grid(row=8, column=0, columnspan=3, sticky=tk.EW, pady=(0, 14))
@@ -224,57 +198,50 @@ class CurrencyConverterApp:
         ).grid(row=5, column=0, sticky=tk.W)
 
     def _bind_events(self) -> None:
-        self.amount_var.trace_add("write", self._on_amount_changed)
-        self.date_var.trace_add("write", self._on_date_changed)
-        self.from_var.trace_add("write", self._on_currency_var_changed)
-        self.to_var.trace_add("write", self._on_currency_var_changed)
+        c = self.controller
+        self.amount_var.trace_add("write", lambda *_: c.on_amount_changed())
+        self.date_var.trace_add("write", lambda *_: c.on_date_changed())
+        self.from_var.trace_add("write", lambda *_: self.refresh_convert_button())
+        self.to_var.trace_add("write", lambda *_: self.refresh_convert_button())
 
-        self.amount_entry.bind("<Return>", lambda _event: self.on_convert())
-        self.date_entry.bind("<Return>", lambda _event: self.on_load_date())
-        self.date_entry.bind("<FocusOut>", self._on_date_focus_out)
-        self.from_combo.bind("<<ComboboxSelected>>", self._on_currency_selected)
-        self.to_combo.bind("<<ComboboxSelected>>", self._on_currency_selected)
+        self.amount_entry.bind("<Return>", lambda _e: c.on_convert())
+        self.date_entry.bind("<Return>", lambda _e: c.on_load_date())
+        self.date_entry.bind("<FocusOut>", lambda _e: c.on_date_focus_out())
+        self.from_combo.bind("<<ComboboxSelected>>", lambda _e: c.on_currency_selected())
+        self.to_combo.bind("<<ComboboxSelected>>", lambda _e: c.on_currency_selected())
 
-    def _on_amount_changed(self, *_args: object) -> None:
-        self.amount_error_var.set("")
-        self._clear_result()
-        self._update_convert_button_state()
+    # ------------------------------------------------------------ ConverterView
 
-    def _on_date_changed(self, *_args: object) -> None:
-        self.date_error_var.set("")
-        self._clear_result()
+    def read_inputs(self) -> FormInputs:
+        return FormInputs(
+            amount=self.amount_var.get(),
+            date=self.date_var.get(),
+            from_label=self.from_var.get(),
+            to_label=self.to_var.get(),
+        )
 
-    def _on_currency_var_changed(self, *_args: object) -> None:
-        self._update_convert_button_state()
+    def set_currency_options(self, labels: Sequence[str]) -> None:
+        self.from_combo.configure(values=tuple(labels))
+        self.to_combo.configure(values=tuple(labels))
 
-    def _on_currency_selected(self, _event: object) -> None:
-        self.currency_error_var.set("")
-        self._clear_result()
-        self._update_convert_button_state()
+    def set_selection(self, from_label: str, to_label: str) -> None:
+        self.from_var.set(from_label)
+        self.to_var.set(to_label)
 
-    def _on_date_focus_out(self, _event: object) -> None:
-        current_text = self.date_var.get().strip()
-        if current_text == self._last_submitted_date_str:
-            return
-        try:
-            parsed_date = parse_rate_date(current_text)
-        except ValidationError as exc:
-            self.date_error_var.set(str(exc))
-            self._clear_result()
-            return
-        self.date_error_var.set("")
-        self._start_rate_load(parsed_date)
+    def show_status(self, message: str, date_line: str, source_line: str) -> None:
+        self.status_message_var.set(message)
+        self.status_date_var.set(date_line)
+        self.status_source_var.set(source_line)
 
-    def _update_convert_button_state(self) -> None:
-        if can_convert(
-            self.amount_var.get(), self.from_var.get(), self.to_var.get(), self._is_loading
-        ):
-            self.convert_button.configure(state=tk.NORMAL)
-        else:
-            self.convert_button.configure(state=tk.DISABLED)
+    def show_result(self, result: ResultView, fallback: str) -> None:
+        self.result_amount_var.set(result.amount_line)
+        self.result_rate_var.set(result.rate_line)
+        self.result_date_var.set(result.date_line)
+        self.result_source_var.set(result.source_line)
+        self.result_note_var.set(result.note)
+        self.result_fallback_var.set(fallback)
 
-    def _clear_result(self) -> None:
-        self._has_result = False
+    def clear_result(self) -> None:
         self.result_amount_var.set("—")
         self.result_rate_var.set("—")
         self.result_date_var.set("Дата курса: —")
@@ -282,250 +249,46 @@ class CurrencyConverterApp:
         self.result_note_var.set("")
         self.result_fallback_var.set("")
 
-    def _clear_currency_selectors(self) -> None:
-        self._label_to_code.clear()
-        self._code_to_label.clear()
-        self.from_combo.configure(values=())
-        self.to_combo.configure(values=())
-        self.from_var.set("")
-        self.to_var.set("")
+    def show_amount_error(self, message: str) -> None:
+        self.amount_error_var.set(message)
 
-    def _populate_currencies(self, snapshot: RatesSnapshot) -> None:
-        prev_from_code = self._get_selected_code(self.from_var)
-        prev_to_code = self._get_selected_code(self.to_var)
+    def show_date_error(self, message: str) -> None:
+        self.date_error_var.set(message)
 
-        options = list_currency_options(snapshot)
-        self._label_to_code = {label: code for code, label in options}
-        self._code_to_label = {code: label for code, label in options}
-        labels = tuple(label for _, label in options)
+    def show_currency_error(self, message: str) -> None:
+        self.currency_error_var.set(message)
 
-        self.from_combo.configure(values=labels)
-        self.to_combo.configure(values=labels)
+    def set_load_enabled(self, enabled: bool) -> None:
+        self.load_date_button.configure(state=tk.NORMAL if enabled else tk.DISABLED)
 
-        selection = restore_selection(
-            prev_from_code, prev_to_code, self._code_to_label, snapshot.date
+    def refresh_convert_button(self) -> None:
+        enabled = self.controller.convert_enabled(self.read_inputs())
+        self.convert_button.configure(state=tk.NORMAL if enabled else tk.DISABLED)
+
+    def ask_use_cache(self, cached_date: str) -> bool:
+        return messagebox.askyesno(
+            title="Ошибка сети",
+            message=(
+                "Не удалось загрузить курсы с официального сайта bnm.md.\n\n"
+                f"Найден сохраненный локальный кэш за {cached_date}.\n"
+                "Использовать сохраненные курсы?"
+            ),
+            parent=self.root,
         )
-        self.from_var.set(selection.from_label)
-        self.to_var.set(selection.to_label)
-        self.currency_error_var.set(selection.error)
 
-    def _get_selected_code(self, var: tk.StringVar) -> str:
-        label = var.get().strip()
-        if not label:
-            return ""
-        return self._label_to_code.get(label, "")
-
-    def on_load_date(self) -> None:
-        """Validate the rate-date field and initiate background rate loading."""
-        self.date_error_var.set("")
-        self._clear_result()
-        try:
-            parsed_date = parse_rate_date(self.date_var.get())
-        except ValidationError as exc:
-            self.date_error_var.set(str(exc))
-            return
-
-        self._start_rate_load(parsed_date)
-
-    def _start_rate_load(self, target_date: date, convert_after: bool = False) -> None:
-        self._is_loading = True
-        self._loading_date = target_date
-        self._convert_after_load = convert_after
-        self._last_submitted_date_str = target_date.strftime("%d.%m.%Y")
-
-        self.date_error_var.set("")
-        self._clear_result()
-        self.status_message_var.set(
-            f"Загрузка курсов на {target_date.strftime('%d.%m.%Y')}..."
-        )
-        self.status_date_var.set("Дата курса: —")
-        self.status_source_var.set("Источник: —")
-        self.load_date_button.configure(state=tk.DISABLED)
-        self._update_convert_button_state()
-
-        self._loader.start(target_date)
-        self._ensure_queue_polling()
-
-    def _ensure_queue_polling(self) -> None:
+    def schedule_poll(self) -> None:
         if not self._polling_active:
             self._polling_active = True
-            self.root.after(25, self._poll_result_queue)
+            self.root.after(25, self._poll)
 
-    def _poll_result_queue(self) -> None:
-        for generation, requested_date, outcome in self._loader.drain():
-            self._handle_load_outcome(generation, requested_date, outcome)
-
-        if self._is_loading or self._loader.has_pending():
+    def _poll(self) -> None:
+        if self.controller.poll():
             try:
-                self.root.after(25, self._poll_result_queue)
+                self.root.after(25, self._poll)
             except tk.TclError:
                 self._polling_active = False
         else:
             self._polling_active = False
-
-    def _handle_load_outcome(
-        self,
-        generation: int,
-        requested_date: date,
-        outcome: RateLoadOutcome,
-    ) -> None:
-        if not self._loader.is_current(generation):
-            return
-
-        self._is_loading = False
-        self._loading_date = None
-        should_convert = self._convert_after_load
-        self._convert_after_load = False
-        self.load_date_button.configure(state=tk.NORMAL)
-
-        if outcome.status == RateLoadStatus.CACHE_OFFER and outcome.snapshot is not None:
-            self._active_outcome = None
-            self._active_requested_date = None
-            self._clear_currency_selectors()
-            self._clear_result()
-            self.status_date_var.set("Дата курса: —")
-            self.status_source_var.set("Источник: —")
-            self.status_message_var.set(
-                "Не удалось подключиться к bnm.md. Ожидается выбор локального кэша."
-            )
-            self._update_convert_button_state()
-
-            cached_date_str = outcome.snapshot.date.strftime("%d.%m.%Y")
-            accepted = messagebox.askyesno(
-                title="Ошибка сети",
-                message=(
-                    "Не удалось загрузить курсы с официального сайта bnm.md.\n\n"
-                    f"Найден сохраненный локальный кэш за {cached_date_str}.\n"
-                    "Использовать сохраненные курсы?"
-                ),
-                parent=self.root,
-            )
-            if not self._loader.is_current(generation):
-                return
-
-            if accepted:
-                outcome = self._service.accept_cache_offer(outcome)
-            else:
-                outcome = self._service.decline_cache_offer(outcome)
-
-        if outcome.is_usable and outcome.snapshot is not None and outcome.source is not None:
-            self._active_outcome = outcome
-            self._active_requested_date = requested_date
-            self._populate_currencies(outcome.snapshot)
-            self.status_date_var.set(
-                f"Дата курса: {outcome.snapshot.date.strftime('%d.%m.%Y')}"
-            )
-            self.status_source_var.set(f"Источник: {outcome.source.value}")
-            if outcome.status == RateLoadStatus.FRESH:
-                self.status_message_var.set("Курсы успешно загружены.")
-            else:
-                self.status_message_var.set(
-                    outcome.message or "Загружен резервный набор курсов."
-                )
-        else:
-            self._active_outcome = None
-            self._active_requested_date = None
-            self._clear_currency_selectors()
-            self._clear_result()
-            self.status_date_var.set("Дата курса: —")
-            self.status_source_var.set("Источник: —")
-            self.status_message_var.set(outcome.message or "Курсы валют недоступны.")
-
-        self._update_convert_button_state()
-        if should_convert and self._active_outcome is not None and self._active_outcome.is_usable:
-            self.on_convert()
-
-    def on_swap(self) -> None:
-        """Exchange source and target currency selections."""
-        from_val = self.from_var.get()
-        to_val = self.to_var.get()
-        was_converted = self._has_result
-
-        self.from_var.set(to_val)
-        self.to_var.set(from_val)
-        self.currency_error_var.set("")
-        self._clear_result()
-        self._update_convert_button_state()
-
-        if was_converted and from_val and to_val and self.amount_var.get().strip():
-            self.on_convert()
-
-    def on_convert(self) -> None:
-        """Validate all inputs and display conversion result via the core service."""
-        self.amount_error_var.set("")
-        self.date_error_var.set("")
-        self.currency_error_var.set("")
-        self._clear_result()
-
-        try:
-            parsed_date = parse_rate_date(self.date_var.get())
-        except ValidationError as exc:
-            self.date_error_var.set(str(exc))
-            return
-
-        if self._is_loading:
-            if self._loading_date == parsed_date:
-                self._convert_after_load = True
-            else:
-                self._start_rate_load(parsed_date, convert_after=True)
-            return
-
-        if parsed_date != self._active_requested_date:
-            self._start_rate_load(parsed_date, convert_after=True)
-            return
-
-        if (
-            self._active_outcome is None
-            or not self._active_outcome.is_usable
-            or self._active_outcome.snapshot is None
-        ):
-            self.status_message_var.set(
-                self.status_message_var.get() or "Нет доступного набора курсов для конвертации."
-            )
-            return
-
-        try:
-            amount = parse_amount(self.amount_var.get())
-        except ValidationError as exc:
-            self.amount_error_var.set(str(exc))
-            return
-
-        available_codes = {MDL_CODE, *self._active_outcome.snapshot.rates.keys()}
-        from_code = self._get_selected_code(self.from_var)
-        to_code = self._get_selected_code(self.to_var)
-        try:
-            from_code, to_code = validate_currency_selection(
-                from_code,
-                to_code,
-                available_codes,
-            )
-        except ValidationError as exc:
-            self.currency_error_var.set(str(exc))
-            return
-
-        request = ConversionRequest(
-            amount=amount,
-            from_code=from_code,
-            to_code=to_code,
-            requested_date=parsed_date,
-        )
-        try:
-            result = self._service.convert(request, self._active_outcome)
-        except (ConversionError, ValidationError) as exc:
-            self.currency_error_var.set(str(exc))
-            return
-
-        self._display_result(amount, result)
-
-    def _display_result(self, entered_amount: Decimal, result: ConversionResult) -> None:
-        self._has_result = True
-        view = format_result(entered_amount, result)
-        self.result_amount_var.set(view.amount_line)
-        self.result_rate_var.set(view.rate_line)
-        self.result_date_var.set(view.date_line)
-        self.result_source_var.set(view.source_line)
-        self.result_note_var.set(view.note)
-        self.result_fallback_var.set(fallback_message(self._active_outcome))
 
 
 def build_service() -> RatesService:

@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Callable, Optional, Protocol
 
-from converter.models import RatesSnapshot
+from converter.models import ConversionRequest, ConversionResult, RateLoadOutcome, RatesSnapshot
 
 
 class RatesSource(Protocol):
@@ -36,3 +36,23 @@ class SnapshotStore(Protocol):
 
 # Open/Closed: the payload format is a pluggable strategy, not hard-coded in the service.
 RatesParser = Callable[[bytes], RatesSnapshot]
+
+
+class RatesUseCases(Protocol):
+    """What the GUI needs from the business layer (implemented by ``RatesService``).
+
+    Dependency Inversion for the GUI: the window/controller depend on this contract,
+    not on the concrete ``RatesService`` class.
+    """
+
+    def load_rates(self, requested_date: date) -> RateLoadOutcome:
+        ...
+
+    def accept_cache_offer(self, outcome: RateLoadOutcome) -> RateLoadOutcome:
+        ...
+
+    def decline_cache_offer(self, outcome: RateLoadOutcome) -> RateLoadOutcome:
+        ...
+
+    def convert(self, request: ConversionRequest, outcome: RateLoadOutcome) -> ConversionResult:
+        ...
