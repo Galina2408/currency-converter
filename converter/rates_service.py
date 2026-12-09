@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Optional
-
-from converter.bnm_client import BnmClient
-from converter.cache import RatesCache
 from converter.conversion import convert_amount
 from converter.models import (
     ConversionError,
@@ -20,6 +16,7 @@ from converter.models import (
     RateSource,
 )
 from converter.parser import parse_rates_xml
+from converter.ports import RatesParser, RatesSource, SnapshotStore
 
 MAX_FALLBACK_DAYS = 10
 
@@ -29,12 +26,16 @@ class RatesService:
 
     def __init__(
         self,
-        client: Optional[BnmClient] = None,
-        cache: Optional[RatesCache] = None,
+        client: RatesSource,
+        cache: SnapshotStore,
         max_fallback_days: int = MAX_FALLBACK_DAYS,
+        parser: RatesParser = parse_rates_xml,
     ) -> None:
-        self._client = client if client is not None else BnmClient()
-        self._cache = cache if cache is not None else RatesCache()
+        # Dependency Inversion: concrete implementations are injected from outside
+        # (see app.main), the service only knows the RatesSource / SnapshotStore protocols.
+        self._client = client
+        self._cache = cache
+        self._parse = parser
         self.max_fallback_days = max_fallback_days
 
     def load_rates(self, requested_date: date) -> RateLoadOutcome:
@@ -51,7 +52,7 @@ class RatesService:
                 return self._handle_network_failure()
 
             try:
-                snapshot = parse_rates_xml(raw_xml)
+                snapshot = self._parse(raw_xml)
             except (EmptyRatesError, InvalidResponseError):
                 continue
 

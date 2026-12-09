@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-import queue
-import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Optional
 
-from converter.conversion import format_amount, format_rate, list_currency_options
+from converter.background import LatestOnlyLoader
+from converter.bnm_client import BnmClient
+from converter.cache import RatesCache
+from converter.conversion import list_currency_options
 from converter.models import (
     ConversionError,
     ConversionRequest,
@@ -21,6 +22,7 @@ from converter.models import (
     RatesSnapshot,
     ValidationError,
 )
+from converter.presentation import can_convert, fallback_message, format_result, restore_selection
 from converter.rates_service import RatesService
 from converter.validation import parse_amount, parse_rate_date, validate_currency_selection
 
@@ -31,21 +33,22 @@ class CurrencyConverterApp:
     def __init__(
         self,
         root: tk.Tk,
-        service: Optional[RatesService] = None,
+        service: RatesService,
     ) -> None:
         self.root = root
-        self._service = service if service is not None else RatesService()
+        # Dependency Inversion: the service is created in main() and injected here.
+        self._service = service
+        # Single Responsibility: threading / stale-result filtering live in LatestOnlyLoader.
+        self._loader = LatestOnlyLoader(self._service.load_rates)
 
         self.root.title("Конвертер валют НБМ")
         self.root.minsize(580, 500)
         self.root.resizable(True, True)
 
-        self._request_generation = 0
         self._is_loading = False
         self._loading_date: Optional[date] = None
         self._convert_after_load = False
         self._has_result = False
-        self._result_queue: queue.Queue[tuple[int, date, RateLoadOutcome]] = queue.Queue()
         self._polling_active = False
 
         self._active_outcome: Optional[RateLoadOutcome] = None
@@ -263,10 +266,9 @@ class CurrencyConverterApp:
         self._start_rate_load(parsed_date)
 
     def _update_convert_button_state(self) -> None:
-        has_amount = bool(self.amount_var.get().strip())
-        has_from = bool(self.from_var.get().strip())
-        has_to = bool(self.to_var.get().strip())
-        if has_amount and has_from and has_to and not self._is_loading:
+        if can_convert(
+            self.amount_var.get(), self.from_var.get(), self.to_var.get(), self._is_loading
+        ):
             self.convert_button.configure(state=tk.NORMAL)
         else:
             self.convert_button.configure(state=tk.DISABLED)
@@ -300,33 +302,12 @@ class CurrencyConverterApp:
         self.from_combo.configure(values=labels)
         self.to_combo.configure(values=labels)
 
-        missing: list[str] = []
-        if prev_from_code:
-            if prev_from_code in self._code_to_label:
-                self.from_var.set(self._code_to_label[prev_from_code])
-            else:
-                self.from_var.set("")
-                missing.append(prev_from_code)
-        else:
-            self.from_var.set("")
-
-        if prev_to_code:
-            if prev_to_code in self._code_to_label:
-                self.to_var.set(self._code_to_label[prev_to_code])
-            else:
-                self.to_var.set("")
-                missing.append(prev_to_code)
-        else:
-            self.to_var.set("")
-
-        if missing:
-            unique_missing = ", ".join(dict.fromkeys(missing))
-            self.currency_error_var.set(
-                f"Выбранная валюта ({unique_missing}) отсутствует в курсах за "
-                f"{snapshot.date.strftime('%d.%m.%Y')}."
-            )
-        else:
-            self.currency_error_var.set("")
+        selection = restore_selection(
+            prev_from_code, prev_to_code, self._code_to_label, snapshot.date
+        )
+        self.from_var.set(selection.from_label)
+        self.to_var.set(selection.to_label)
+        self.currency_error_var.set(selection.error)
 
     def _get_selected_code(self, var: tk.StringVar) -> str:
         label = var.get().strip()
@@ -347,8 +328,6 @@ class CurrencyConverterApp:
         self._start_rate_load(parsed_date)
 
     def _start_rate_load(self, target_date: date, convert_after: bool = False) -> None:
-        self._request_generation += 1
-        generation = self._request_generation
         self._is_loading = True
         self._loading_date = target_date
         self._convert_after_load = convert_after
@@ -364,20 +343,7 @@ class CurrencyConverterApp:
         self.load_date_button.configure(state=tk.DISABLED)
         self._update_convert_button_state()
 
-        def worker() -> None:
-            try:
-                outcome = self._service.load_rates(target_date)
-            except Exception as exc:  # pragma: no cover - defensive guard for background thread
-                outcome = RateLoadOutcome(
-                    snapshot=None,
-                    status=RateLoadStatus.NETWORK_ERROR,
-                    source=None,
-                    message=f"Непредвиденная ошибка при загрузке курсов: {exc}",
-                )
-            self._result_queue.put((generation, target_date, outcome))
-
-        thread = threading.Thread(target=worker, daemon=True)
-        thread.start()
+        self._loader.start(target_date)
         self._ensure_queue_polling()
 
     def _ensure_queue_polling(self) -> None:
@@ -386,14 +352,10 @@ class CurrencyConverterApp:
             self.root.after(25, self._poll_result_queue)
 
     def _poll_result_queue(self) -> None:
-        try:
-            while True:
-                generation, requested_date, outcome = self._result_queue.get_nowait()
-                self._handle_load_outcome(generation, requested_date, outcome)
-        except queue.Empty:
-            pass
+        for generation, requested_date, outcome in self._loader.drain():
+            self._handle_load_outcome(generation, requested_date, outcome)
 
-        if self._is_loading or not self._result_queue.empty():
+        if self._is_loading or self._loader.has_pending():
             try:
                 self.root.after(25, self._poll_result_queue)
             except tk.TclError:
@@ -407,7 +369,7 @@ class CurrencyConverterApp:
         requested_date: date,
         outcome: RateLoadOutcome,
     ) -> None:
-        if generation != self._request_generation:
+        if not self._loader.is_current(generation):
             return
 
         self._is_loading = False
@@ -438,7 +400,7 @@ class CurrencyConverterApp:
                 ),
                 parent=self.root,
             )
-            if generation != self._request_generation:
+            if not self._loader.is_current(generation):
                 return
 
             if accepted:
@@ -557,32 +519,24 @@ class CurrencyConverterApp:
 
     def _display_result(self, entered_amount: Decimal, result: ConversionResult) -> None:
         self._has_result = True
-        self.result_amount_var.set(
-            f"{format_amount(entered_amount)} {result.from_code} = "
-            f"{format_amount(result.amount)} {result.to_code}"
-        )
-        self.result_rate_var.set(
-            f"1 {result.from_code} = {format_rate(result.effective_rate)} {result.to_code}"
-        )
-        self.result_date_var.set(f"Дата курса: {result.rate_date.strftime('%d.%m.%Y')}")
-        self.result_source_var.set(f"Источник: {result.source.value}")
-        self.result_note_var.set(result.note or "")
+        view = format_result(entered_amount, result)
+        self.result_amount_var.set(view.amount_line)
+        self.result_rate_var.set(view.rate_line)
+        self.result_date_var.set(view.date_line)
+        self.result_source_var.set(view.source_line)
+        self.result_note_var.set(view.note)
+        self.result_fallback_var.set(fallback_message(self._active_outcome))
 
-        if (
-            self._active_outcome is not None
-            and self._active_outcome.status
-            in (RateLoadStatus.PREVIOUS_BUSINESS_DAY, RateLoadStatus.CACHE)
-            and self._active_outcome.message
-        ):
-            self.result_fallback_var.set(self._active_outcome.message)
-        else:
-            self.result_fallback_var.set("")
+
+def build_service() -> RatesService:
+    """Composition root: the only place that knows the concrete implementations."""
+    return RatesService(client=BnmClient(), cache=RatesCache())
 
 
 def main() -> None:
     """Launch the BNM Currency Converter desktop application."""
     root = tk.Tk()
-    CurrencyConverterApp(root)
+    CurrencyConverterApp(root, build_service())
     root.mainloop()
 
 
